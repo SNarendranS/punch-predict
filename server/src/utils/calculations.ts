@@ -5,18 +5,16 @@ import {
   DayCalculation,
   LeavePrediction,
   PredictionMatrix,
+  BreakTemplateInfo,
 } from '../types';
 
 export function calculateDay(timestamps: string[], now: Date = new Date()): DayCalculation {
   const parsedDates: Date[] = [];
-  const errors: string[] = [];
 
   for (const ts of timestamps) {
     const parsed = parseTimeString(ts);
     if (parsed) {
       parsedDates.push(parsed);
-    } else {
-      errors.push(`Unable to parse: "${ts}"`);
     }
   }
 
@@ -27,8 +25,6 @@ export function calculateDay(timestamps: string[], now: Date = new Date()): DayC
   const breakSessions: BreakSession[] = [];
 
   // Timestamps alternate: IN, OUT, IN, OUT, ...
-  // Even indices (0, 2, 4...) = IN (work start)
-  // Odd indices (1, 3, 5...) = OUT (work end / break start)
   for (let i = 0; i < parsedDates.length; i += 2) {
     const start = parsedDates[i];
     const end = i + 1 < parsedDates.length ? parsedDates[i + 1] : null;
@@ -40,7 +36,6 @@ export function calculateDay(timestamps: string[], now: Date = new Date()): DayC
         durationMs: end.getTime() - start.getTime(),
       });
     } else {
-      // Active session - end is current time
       workSessions.push({
         start,
         end: null,
@@ -66,7 +61,7 @@ export function calculateDay(timestamps: string[], now: Date = new Date()): DayC
     ? workSessions[workSessions.length - 1]
     : null;
 
-  const targetMs = 8 * 60 * 60 * 1000; // Default 8 hours
+  const targetMs = 8 * 60 * 60 * 1000;
   const remainingWorkMs = Math.max(0, targetMs - totalWorkMs);
   const completedPercent = Math.min(100, Math.round((totalWorkMs / targetMs) * 100));
 
@@ -86,36 +81,45 @@ export function calculatePredictions(
   targetHoursList: number[],
   futureBreakScenarios: number[],
   userTargetHours: number = 8,
-  now: Date = new Date()
+  now: Date = new Date(),
+  templates: BreakTemplateInfo[] = []
 ): PredictionMatrix {
   const dayCalc = calculateDay(timestamps, now);
   const predictions: LeavePrediction[] = [];
+
+  // Merge template durations into futureBreakScenarios if not already present
+  const templateDurations = templates.map(t => t.durationMinutes);
+  const allScenarios = [...new Set([...futureBreakScenarios, ...templateDurations])].sort((a, b) => a - b);
 
   for (const targetHours of targetHoursList) {
     const targetMs = targetHours * 60 * 60 * 1000;
     const remainingWorkMs = Math.max(0, targetMs - dayCalc.totalWorkMs);
 
-    for (const breakMinutes of futureBreakScenarios) {
+    for (const breakMinutes of allScenarios) {
       const breakMs = breakMinutes * 60 * 1000;
       const totalRemainingMs = remainingWorkMs + breakMs;
       const predictedLeaveTime = new Date(now.getTime() + totalRemainingMs);
 
+      // Find if this duration matches a template
+      const matchingTemplate = templates.find(t => t.durationMinutes === breakMinutes);
+
       predictions.push({
         targetHours,
         futureBreakMinutes: breakMinutes,
-        predictedLeaveTime,
+        predictedLeaveTime: predictedLeaveTime,
         formattedLeaveTime: predictedLeaveTime.toLocaleTimeString('en-US', {
           hour: '2-digit',
           minute: '2-digit',
           hour12: true,
         }),
+        templateName: matchingTemplate?.name,
       });
     }
   }
 
   return {
     targetHours: targetHoursList,
-    futureBreakScenarios,
+    futureBreakScenarios: allScenarios,
     predictions,
   };
 }
@@ -156,8 +160,6 @@ export function getCurrentStatus(timestamps: string[], now: Date = new Date()): 
 
   if (parsedDates.length === 0) return 'completed';
 
-  // If odd number of timestamps, user is currently working
-  // If even, user is on break or day is complete
   const lastTimestamp = parsedDates[parsedDates.length - 1];
   const diffHours = (now.getTime() - lastTimestamp.getTime()) / (1000 * 60 * 60);
 
@@ -165,10 +167,80 @@ export function getCurrentStatus(timestamps: string[], now: Date = new Date()): 
     return 'working';
   }
 
-  // If last break was more than 4 hours ago, likely day completed
   if (diffHours > 4) return 'completed';
 
   return 'on-break';
+}
+
+/**
+ * Detect missed breaks based on templates with preferredTime.
+ * A break is "missed" if:
+ * - The template has a preferredTime
+ * - That time has passed today
+ * - The user hasn't taken a break whose start time is within 60 minutes of the preferred time
+ */
+export function detectMissedBreaks(
+  timestamps: string[],
+  templates: BreakTemplateInfo[],
+  now: Date = new Date()
+): { template: BreakTemplateInfo; preferredTime: string }[] {
+  if (!templates?.length) return [];
+
+  const parsedDates: Date[] = [];
+  for (const ts of timestamps) {
+    const parsed = parseTimeString(ts);
+    if (parsed) parsedDates.push(parsed);
+  }
+
+  const missed: { template: BreakTemplateInfo; preferredTime: string }[] = [];
+
+  for (const template of templates) {
+    if (!template.preferredTime) continue;
+
+    // Parse preferredTime into today's date
+    const [hours, minutes] = template.preferredTime.split(':').map(Number);
+    const preferredDate = new Date(now);
+    preferredDate.setHours(hours, minutes, 0, 0);
+
+    // Skip if preferred time hasn't happened yet
+    if (preferredDate > now) continue;
+
+    // Check if any break session (odd→even pairs) started near the preferred time
+    // A break starts at odd indices
+    let breakTaken = false;
+    for (let i = 1; i < parsedDates.length; i += 2) {
+      const breakStart = parsedDates[i];
+      const diffMs = Math.abs(breakStart.getTime() - preferredDate.getTime());
+      const diffMinutes = diffMs / (1000 * 60);
+      if (diffMinutes <= 60) {
+        breakTaken = true;
+        break;
+      }
+    }
+
+    // Also check if a break was taken before the preferred time and ended near it
+    // This covers the case where someone started break at 1:55 PM vs preferred 2:00 PM
+    if (!breakTaken) {
+      for (let i = 1; i < parsedDates.length; i += 2) {
+        const breakStart = parsedDates[i];
+        const breakEnd = parsedDates[i + 1];
+        if (breakEnd) {
+          const diffMs = Math.abs(breakEnd.getTime() - preferredDate.getTime());
+          const diffMinutes = diffMs / (1000 * 60);
+          if (diffMinutes <= 60) {
+            breakTaken = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!breakTaken) {
+      missed.push({ template, preferredTime: template.preferredTime });
+    }
+  }
+
+  return missed;
 }
 
 export function generateInsights(
@@ -176,7 +248,8 @@ export function generateInsights(
   targetHours: number,
   usualBreakMinutes: number,
   futureBreakScenarios: number[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  templates: BreakTemplateInfo[] = []
 ): string[] {
   const dayCalc = calculateDay(timestamps, now);
   const insights: string[] = [];
@@ -207,6 +280,28 @@ export function generateInsights(
   if (usualBreakMinutes > 0) {
     const usualPred = calculateCustomPrediction(timestamps, usualBreakMinutes, targetHours, now);
     insights.push(`Based on your usual break pattern of ${usualBreakMinutes} minutes, expected leave time is ${usualPred.formattedLeaveTime}.`);
+  }
+
+  // Template-based insights: predictions using templates
+  if (templates?.length > 0) {
+    for (const template of templates) {
+      const pred = calculateCustomPrediction(timestamps, template.durationMinutes, targetHours, now);
+      insights.push(`If you take ${template.name} (${template.durationMinutes} min), you can leave at ${pred.formattedLeaveTime}.`);
+    }
+
+    // Missed break detection
+    const missedBreaks = detectMissedBreaks(timestamps, templates, now);
+    for (const missed of missedBreaks) {
+      const timeFormatted = new Date(now);
+      const [h, m] = missed.preferredTime.split(':').map(Number);
+      timeFormatted.setHours(h, m, 0, 0);
+      const time12h = timeFormatted.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
+      insights.push(`You haven't taken your ${missed.template.name} break yet (usual time at ${time12h}).`);
+    }
   }
 
   return insights;

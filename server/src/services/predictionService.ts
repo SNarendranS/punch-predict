@@ -1,5 +1,6 @@
 import { Preference } from '../models/Preference';
 import { DailyLog } from '../models/DailyLog';
+import { BreakTemplate } from '../models/BreakTemplate';
 import { getTodayDateString } from '../utils/timeParser';
 import {
   calculatePredictions,
@@ -18,6 +19,15 @@ export class PredictionService {
     const futureBreakScenarios = preferences?.futureBreakScenarios || [0, 30, 60, 90, 120];
     const usualBreakMinutes = preferences?.usualDailyBreakMinutes || 80;
 
+    // Fetch break templates
+    const templates = await BreakTemplate.find({ userId }).sort({ name: 1 });
+    const templatesJson = templates.map(t => ({
+      _id: t._id.toString(),
+      name: t.name,
+      durationMinutes: t.durationMinutes,
+      preferredTime: t.preferredTime,
+    }));
+
     const now = new Date();
 
     const predictionMatrix = calculatePredictions(
@@ -25,7 +35,8 @@ export class PredictionService {
       [7, 8, 9],
       futureBreakScenarios,
       targetHours,
-      now
+      now,
+      templatesJson
     );
 
     const customPredictions = futureBreakScenarios.map(breakMin =>
@@ -37,7 +48,8 @@ export class PredictionService {
       targetHours,
       usualBreakMinutes,
       futureBreakScenarios,
-      now
+      now,
+      templatesJson
     );
 
     return {
@@ -46,6 +58,7 @@ export class PredictionService {
       insights,
       targetHours,
       futureBreakScenarios,
+      templates: templatesJson,
     };
   }
 

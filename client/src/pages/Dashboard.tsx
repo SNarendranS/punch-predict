@@ -332,23 +332,35 @@ export default function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {predictionMatrix.futureBreakScenarios.map(breakMin => (
-                <tr key={breakMin} className="border-b border-gray-100 dark:border-gray-700/50">
-                  <td className="py-2 pr-4 text-gray-900 dark:text-white font-medium">
-                    {breakMin === 0 ? 'No break' : `${breakMin} min`}
-                  </td>
-                  {predictionMatrix.targetHours.map(hours => {
-                    const pred = predictionMatrix.predictions.find(
-                      p => p.targetHours === hours && p.futureBreakMinutes === breakMin
-                    );
-                    return (
-                      <td key={`${hours}-${breakMin}`} className="py-2 px-3 text-right font-mono text-gray-900 dark:text-white">
-                        {pred?.formattedLeaveTime || '-'}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+              {predictionMatrix.futureBreakScenarios.map(breakMin => {
+                // Find the first prediction for this scenario to get the template name
+                const firstPred = predictionMatrix.predictions.find(
+                  p => p.futureBreakMinutes === breakMin
+                );
+                const label = firstPred?.templateName
+                  ? `${firstPred.templateName} (${breakMin} min)`
+                  : breakMin === 0
+                    ? 'No break'
+                    : `${breakMin} min`;
+                
+                return (
+                  <tr key={breakMin} className="border-b border-gray-100 dark:border-gray-700/50">
+                    <td className="py-2 pr-4 text-gray-900 dark:text-white font-medium">
+                      {label}
+                    </td>
+                    {predictionMatrix.targetHours.map(hours => {
+                      const pred = predictionMatrix.predictions.find(
+                        p => p.targetHours === hours && p.futureBreakMinutes === breakMin
+                      );
+                      return (
+                        <td key={`${hours}-${breakMin}`} className="py-2 px-3 text-right font-mono text-gray-900 dark:text-white">
+                          {pred?.formattedLeaveTime || '-'}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

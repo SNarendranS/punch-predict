@@ -37,6 +37,7 @@ export interface LeavePrediction {
   futureBreakMinutes: number;
   predictedLeaveTime: Date;
   formattedLeaveTime: string;
+  templateName?: string;
 }
 
 export interface PredictionMatrix {
@@ -48,4 +49,11 @@ export interface PredictionMatrix {
 export interface JwtPayload {
   userId: string;
   email: string;
+}
+
+export interface BreakTemplateInfo {
+  _id: string;
+  name: string;
+  durationMinutes: number;
+  preferredTime?: string;
 }

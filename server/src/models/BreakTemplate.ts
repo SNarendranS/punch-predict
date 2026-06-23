@@ -4,6 +4,7 @@ export interface IBreakTemplate extends Document {
   userId: mongoose.Types.ObjectId;
   name: string;
   durationMinutes: number;
+  preferredTime?: string; // HH:mm format, e.g. "14:00"
   createdAt: Date;
   updatedAt: Date;
 }
@@ -24,6 +25,11 @@ const breakTemplateSchema = new Schema<IBreakTemplate>(
       type: Number,
       required: true,
       min: 1,
+    },
+    preferredTime: {
+      type: String,
+      required: false,
+      match: /^([01]\d|2[0-3]):([0-5]\d)$/, // HH:mm format validation
     },
   },
   { timestamps: true }

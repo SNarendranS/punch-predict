@@ -14,8 +14,8 @@ export class BreakTemplateController {
 
   async create(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const { name, durationMinutes } = req.body;
-      const template = await breakTemplateService.create(req.userId!, name, durationMinutes);
+      const { name, durationMinutes, preferredTime } = req.body;
+      const template = await breakTemplateService.create(req.userId!, name, durationMinutes, preferredTime);
       res.status(201).json(template);
     } catch (error) {
       next(error);

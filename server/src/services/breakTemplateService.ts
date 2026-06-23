@@ -6,14 +6,19 @@ export class BreakTemplateService {
     return await BreakTemplate.find({ userId }).sort({ name: 1 });
   }
 
-  async create(userId: string, name: string, durationMinutes: number) {
-    return await BreakTemplate.create({ userId, name, durationMinutes });
+  async create(userId: string, name: string, durationMinutes: number, preferredTime?: string | null) {
+    return await BreakTemplate.create({ userId, name, durationMinutes, preferredTime: preferredTime || undefined });
   }
 
-  async update(userId: string, templateId: string, updates: Partial<{ name: string; durationMinutes: number }>) {
+  async update(userId: string, templateId: string, updates: Partial<{ name: string; durationMinutes: number; preferredTime?: string | null }>) {
+    // Map null preferredTime to undefined for removal
+    const cleanUpdates: any = { ...updates };
+    if (cleanUpdates.preferredTime === null) {
+      cleanUpdates.preferredTime = undefined;
+    }
     const template = await BreakTemplate.findOneAndUpdate(
       { _id: templateId, userId },
-      { $set: updates },
+      { $set: cleanUpdates },
       { new: true }
     );
     if (!template) {

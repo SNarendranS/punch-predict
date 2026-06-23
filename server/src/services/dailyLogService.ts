@@ -1,5 +1,6 @@
 import { DailyLog } from '../models/DailyLog';
 import { Preference } from '../models/Preference';
+import { BreakTemplate } from '../models/BreakTemplate';
 import { AppError } from '../middlewares/errorHandler';
 import { getTodayDateString } from '../utils/timeParser';
 import {
@@ -24,6 +25,15 @@ export class DailyLogService {
     const futureBreakScenarios = preferences?.futureBreakScenarios || [0, 30, 60, 90, 120];
     const usualBreakMinutes = preferences?.usualDailyBreakMinutes || 80;
 
+    // Fetch break templates for calculations
+    const templates = await BreakTemplate.find({ userId }).sort({ name: 1 });
+    const templatesJson = templates.map(t => ({
+      _id: t._id.toString(),
+      name: t.name,
+      durationMinutes: t.durationMinutes,
+      preferredTime: t.preferredTime,
+    }));
+
     const now = new Date();
     const calculations = calculateDay(log.timestamps, now);
     const status = getCurrentStatus(log.timestamps, now);
@@ -32,16 +42,18 @@ export class DailyLogService {
       targetHours,
       usualBreakMinutes,
       futureBreakScenarios,
-      now
+      now,
+      templatesJson
     );
 
-    // Generate prediction matrix for 7h, 8h, 9h
+    // Generate prediction matrix for 7h, 8h, 9h with template-aware scenarios
     const predictionMatrix = calculatePredictions(
       log.timestamps,
       [7, 8, 9],
       futureBreakScenarios,
       targetHours,
-      now
+      now,
+      templatesJson
     );
 
     // Generate custom predictions
@@ -62,6 +74,7 @@ export class DailyLogService {
         futureBreakScenarios,
         usualBreakMinutes,
       },
+      templates: templatesJson,
     };
   }
 

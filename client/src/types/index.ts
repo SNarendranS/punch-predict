@@ -37,6 +37,7 @@ export interface LeavePrediction {
   futureBreakMinutes: number;
   predictedLeaveTime: string;
   formattedLeaveTime: string;
+  templateName?: string;
 }
 
 export interface PredictionMatrix {
@@ -58,6 +59,14 @@ export interface DailyLogResponse {
     futureBreakScenarios: number[];
     usualBreakMinutes: number;
   };
+  templates: BreakTemplate[];
+}
+
+export interface BreakTemplate {
+  _id: string;
+  name: string;
+  durationMinutes: number;
+  preferredTime?: string;
 }
 
 export interface Preferences {
@@ -65,10 +74,4 @@ export interface Preferences {
   futureBreakScenarios: number[];
   usualDailyBreakMinutes: number;
   theme: 'light' | 'dark' | 'system';
-}
-
-export interface BreakTemplate {
-  _id: string;
-  name: string;
-  durationMinutes: number;
 }
